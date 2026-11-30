@@ -10,7 +10,7 @@ struct BeatDetectionReportChecks {
         let originals = [beat(20), beat(510), beat(540), beat(1500)]
         var finals = [originals[0], originals[1]]
         finals[0].elapsedMicroseconds = 0
-        finals[1].elapsedMicroseconds = 500
+        finals[1].elapsedMicroseconds = 500_000
         finals.append(beat(1000)); finals.append(beat(2000))
         var recording = ConductingRecording(name: "Test", originalSound: .click, currentSound: .click,
                                             originalBeats: originals, beats: finals)

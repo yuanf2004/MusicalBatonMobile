@@ -21,11 +21,17 @@ final class ProductSession {
         }
     }
 
+    func finishRecording() -> ConductingRecording? {
+        let run = manager.recordingEvaluation
+        run.stop()
+        return recordings.finishCapture(timing: run.practiceTiming)
+    }
+
     var deviceName: String {
         guard let d = manager.activeDevice else { return "Your baton" }
         return manager.batonDeviceName ?? d.name
     }
-    var motionIsFresh: Bool { lastMotionAt.map { now - $0 < 3 } ?? false }
+    var motionIsFresh: Bool { manager.conducting.isReady && (lastMotionAt.map { now - $0 < 3 } ?? false) }
     var connectionRemaining: Int? {
         guard let start = connectedAt, preferences.connectionSeconds > 0 else { return nil }
         return max(0, preferences.connectionSeconds - Int(now - start))
@@ -49,7 +55,7 @@ final class ProductSession {
         telemetryRequests.removeAll()
     }
     func motionReceived() {
-        guard manager.isConnected, let data = manager.batonMotionCharacteristic?.value,
+        guard manager.conducting.isReady, manager.isConnected, let data = manager.batonMotionCharacteristic?.value,
               let p = try? BatonMotionPacket(data: data), p.accelerationValid, p.gyroscopeValid else { return }
         lastMotionAt = ProcessInfo.processInfo.systemUptime
     }
@@ -80,9 +86,21 @@ final class ProductSession {
     private func prepareMotionHealth() {
         guard manager.isConnected, !manager.isDisconnecting,
               let motion = manager.batonMotionCharacteristic,
-              !telemetryRequests.contains(motion.id), !motion.notificationPending else { return }
-        guard motion.characteristic.properties.contains(.notify) else { return }
-        telemetryRequests.insert(motion.id)
-        if !motion.isNotifying { manager.setNotifications(true, for: motion) }
+              !motion.notificationPending, motion.characteristic.properties.contains(.notify) else { return }
+        // Gesture practice subscribes before calibration as part of readiness.
+        let needed = manager.conducting.isReady ||
+            (manager.conducting.isEnabled && manager.conducting.filterMode == .gesture)
+        if needed != motion.isNotifying { manager.setNotifications(needed, for: motion) }
+    }
+}
+
+extension BluetoothEvaluation {
+    var practiceTiming: PracticeTiming {
+        PracticeTiming(
+            beatTransfer: TimingStatistics(rows.filter { $0.kind == "beat" }.compactMap(\.transferMilliseconds)),
+            motionTransfer: TimingStatistics(rows.filter { $0.kind == "motion" }.compactMap(\.transferMilliseconds)),
+            clockUncertaintyMS: rows.compactMap(\.uncertaintyMilliseconds).max(),
+            detector: TimingStatistics(rows.compactMap(\.detectorMicroseconds)),
+            gesture: TimingStatistics(rows.compactMap(\.gestureMicroseconds)))
     }
 }

@@ -125,11 +125,12 @@ struct PracticeView: View {
         .onChange(of: manager.conducting.isReady) { _, ready in
             guard ready, recordNextSession, !session.recordings.isCapturing,
                   let sound = manager.conducting.activeProfile?.otherBeatSound else { return }
+            manager.recordingEvaluation.begin("Recorded practice")
             session.recordings.beginCapture(sound: sound, startedAt: ProcessInfo.processInfo.systemUptime)
         }
         .onChange(of: manager.conducting.isEnabled) { old, enabled in
             guard old, !enabled, session.recordings.isCapturing else { return }
-            if session.recordings.finishCapture() != nil { showingRecordingSave = true }
+            if session.finishRecording() != nil { showingRecordingSave = true }
         }
         .onChange(of: manager.batonMotionCharacteristic?.value) { _, _ in session.motionReceived() }
         .onChange(of: showingRecordingSave) { _, showing in
@@ -189,9 +190,13 @@ struct PracticeView: View {
 
     private var healthCard: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Label(manager.batteryPercentage.map { "Battery: \($0)% (estimated)" } ?? "Battery unavailable",
-                  systemImage: "battery.100percent")
-                .foregroundStyle(manager.batteryPercentage.map { $0 >= 70 ? Color.green : ($0 >= 30 ? Color.orange : Color.red) } ?? Color.secondary)
+            let charging = manager.batteryCharging == true
+            let batteryLabel = manager.batteryPercentage.map {
+                charging ? "Charging · \($0)% (estimated)" : "Battery: \($0)% (estimated)"
+            } ?? (charging ? "Charging · level unavailable" : "Battery unavailable")
+            Label(batteryLabel, systemImage: charging ? "battery.100percent.bolt" : "battery.100percent")
+                .foregroundStyle(charging ? Color.green :
+                    (manager.batteryPercentage.map { $0 >= 70 ? Color.green : ($0 >= 30 ? Color.orange : Color.red) } ?? Color.secondary))
             Text("Baton Health").font(BatonTheme.serif(28, relativeTo: .title2))
                 .foregroundStyle(BatonTheme.ultramarine)
             Label(manager.isDisconnecting ? "Disconnecting" : "Connected", systemImage: "antenna.radiowaves.left.and.right")

@@ -141,10 +141,12 @@ final class ConductingController {
         }
     }
 
-    func receiveMotion(_ packet: BatonMotionPacket, receivedAt: TimeInterval) {
-        guard isEnabled else { return }
-        gestureFilter?.add(packet, receivedAt: receivedAt)
+    @discardableResult
+    func receiveMotion(_ packet: BatonMotionPacket, receivedAt: TimeInterval) -> Double? {
+        guard isEnabled, isReady else { return nil }
+        let duration = gestureFilter?.add(packet, receivedAt: receivedAt)
         gestureLabel = filterMode == .gesture ? (gestureFilter?.currentLabel(at: receivedAt) ?? "Warming up") : "Off"
+        return duration
     }
 
     func testSound() {

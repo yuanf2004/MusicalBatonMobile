@@ -30,6 +30,11 @@ struct BluetoothEvaluationView: View {
                         streamResult(stream)
                     }
                 }
+                Section {
+                    PracticeTimingRows(timing: run.practiceTiming)
+                } header: { Text("Practice performance") } footer: {
+                    Text("One-way BLE estimates span notification submission to the iPhone callback. Classifier timings require the gesture filter. Detector timings require updated firmware.")
+                }
                 timingResult
                 Section {
                     if let file { ShareLink("Share evaluation CSV", item: file) }
@@ -81,7 +86,7 @@ struct BluetoothEvaluationView: View {
                 }.frame(height: 140).chartXAxisLabel("Round trip (ms)")
             } else { Text("No successful practice-control reads") }
         } header: { Text("Read round-trip time") } footer: {
-            Text("Includes phone scheduling and baton response time. One-way beat latency requires a separate measurement. Sequence gaps estimate missing app notifications between observed packets.")
+            Text("Includes phone scheduling and baton response time. Sequence gaps estimate missing app notifications between observed packets.")
         }
     }
 }

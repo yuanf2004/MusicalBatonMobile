@@ -130,7 +130,7 @@ struct BatonDetailsView: View {
                 }
                 Section("Connection") {
                     LabeledContent("Status", value: session.manager.isDisconnecting ? "Disconnecting" : "Connected")
-                    LabeledContent("Motion", value: session.motionIsFresh ? "Receiving" : "Waiting for data")
+                    LabeledContent("Motion", value: session.manager.conducting.isReady ? (session.motionIsFresh ? "Receiving" : "Waiting for data") : "Paused")
                     Button("Disconnect Baton", role: .destructive) { session.manager.disconnect() }
                         .disabled(session.manager.isDisconnecting)
                 }

@@ -12,6 +12,10 @@ final class BluetoothEvaluation {
         let gap: Int
         let status: String
         let milliseconds: Double?
+        var gestureMicroseconds: Double?
+        var detectorMicroseconds: Double?
+        var transferMilliseconds: Double?
+        var uncertaintyMilliseconds: Double?
     }
 
     private(set) var rows: [Row] = []
@@ -21,7 +25,47 @@ final class BluetoothEvaluation {
     private var previous: [Stream: (UInt16, Double)] = [:]
     private var readStart: Double?
 
+    private struct Submission {
+        let stream: Stream
+        let sequence: UInt16
+        let phoneTime: Double
+        let detectorMicroseconds: Double?
+        let uncertainty: Double
+    }
+    private var submissions: [Submission] = []
+    private var probeStart: Double?
+
+    func requestedTiming(at time: Double) {
+        probeStart = running ? time : nil
+    }
+
+    func finishedTiming(_ data: Data?, at time: Double) {
+        defer { probeStart = nil }
+        guard running, let sent = probeStart, time >= sent, time - sent <= 0.5,
+              let data, data.count == 18 || data.count == 20 else { return }
+        let bytes = Array(data)
+        guard bytes[0] == 1 else { return }
+        func word(_ i: Int) -> UInt16 {
+            UInt16(bytes[i]) | UInt16(bytes[i+1]) << 8
+        }
+        func uptime(_ i: Int) -> UInt32 {
+            UInt32(word(i)) | UInt32(word(i+2)) << 16
+        }
+        let midpoint = (sent + time) / 2 - start
+        for (stream, mask, index) in [(Stream.beat, UInt8(1), 6), (.motion, 2, 12)] {
+            guard bytes[1] & mask != 0 else { continue }
+            let age = uptime(2) &- uptime(index+2)
+            guard age <= 2000 else { continue }
+            submissions.append(Submission(stream: stream, sequence: word(index),
+                phoneTime: midpoint - Double(age)/1000,
+                detectorMicroseconds: stream == .beat && bytes.count == 20 && word(18) != UInt16.max ? Double(word(18)) / 10 : nil,
+                uncertainty: (time - sent)*500 + 1))
+        }
+    }
+
     func begin(_ title: String, at time: Double = ProcessInfo.processInfo.systemUptime) {
+        submissions.removeAll()
+        probeStart = nil
         rows.removeAll()
         previous.removeAll()
         readStart = nil
@@ -30,7 +74,31 @@ final class BluetoothEvaluation {
         running = true
     }
 
-    func stop() { running = false; readStart = nil }
+    func stop() {
+        guard running else { return }
+        running = false
+        readStart = nil
+        probeStart = nil
+        // Match after capture because a read reply and notification can be delivered
+        // in either order. Use the tightest clock bracket for repeated snapshots.
+        for stream in [Stream.beat, .motion] {
+            var indices: [UInt16: [Int]] = [:]
+            for i in rows.indices where rows[i].kind == stream.rawValue && rows[i].status != "duplicate" {
+                if let seq = rows[i].sequence { indices[seq, default: []].append(i) }
+            }
+            for sample in submissions where sample.stream == stream {
+                guard let matches = indices[sample.sequence], matches.count == 1,
+                      let i = matches.first else { continue }
+                let delay = (rows[i].phone - sample.phoneTime) * 1000
+                guard delay >= -sample.uncertainty,
+                      sample.uncertainty < (rows[i].uncertaintyMilliseconds ?? .infinity) else { continue }
+                rows[i].detectorMicroseconds = sample.detectorMicroseconds
+                rows[i].transferMilliseconds = max(0, delay)
+                rows[i].uncertaintyMilliseconds = sample.uncertainty
+            }
+        }
+        submissions.removeAll()
+    }
     func subscriptionEnded(_ stream: Stream) { previous[stream] = nil }
 
     func requestedRead(at time: Double) {
@@ -44,7 +112,7 @@ final class BluetoothEvaluation {
                    status: success ? "ok" : "error", milliseconds: success ? (time-sent)*1000 : nil))
     }
 
-    func receive(_ stream: Stream, sequence: UInt16, device: UInt32, at time: Double) {
+    func receive(_ stream: Stream, sequence: UInt16, device: UInt32, at time: Double, gestureMicroseconds: Double? = nil) {
         guard running else { return }
         var status = "first"
         var gap = 0
@@ -62,7 +130,7 @@ final class BluetoothEvaluation {
         }
         if status == "first" || status == "forward" { previous[stream] = (sequence,time) }
         append(Row(kind: stream.rawValue, phone: time-start, device: device, sequence: sequence,
-                   gap: gap, status: status, milliseconds: interval))
+                   gap: gap, status: status, milliseconds: interval, gestureMicroseconds: gestureMicroseconds))
     }
 
     private func append(_ row: Row) {
@@ -75,12 +143,26 @@ final class BluetoothEvaluation {
         for i in 0..<1000 {
             let t = Double(i)*0.05
             if i % 100 != 99 {
-                receive(.motion, sequence: UInt16(i), device: UInt32(i*50), at: t)
+                receive(.motion, sequence: UInt16(i), device: UInt32(60_000 + i*50), at: t + 0.012)
             }
             if i % 6 == 0 {
-                receive(.beat, sequence: UInt16(i/6), device: UInt32(i*50), at: t)
+                receive(.beat, sequence: UInt16(i/6), device: UInt32(60_000 + i*50), at: t + 0.012)
             }
             if i % 20 == 0 {
+                // Simulated sends use a baton clock 60 s ahead of the phone.
+                let sent = UInt32(60_000 + i * 50)
+                let lastBeat = i - i % 6
+                var snapshot = Data([1, 3])
+                func appendLE<T: FixedWidthInteger>(_ value: T) {
+                    withUnsafeBytes(of: value.littleEndian) { snapshot.append(contentsOf: $0) }
+                }
+                appendLE(sent + 30)
+                appendLE(UInt16(lastBeat / 6))
+                appendLE(UInt32(60_000 + lastBeat * 50))
+                appendLE(UInt16(i))
+                appendLE(sent)
+                requestedTiming(at: t + 0.025)
+                finishedTiming(snapshot, at: t + 0.035)
                 requestedRead(at: t)
                 finishedRead(at: t+0.020+Double(i%3)*0.004, success: true)
             }
@@ -92,11 +174,15 @@ final class BluetoothEvaluation {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let file = folder.appendingPathComponent(title == "Simulated run" ? "bluetooth-simulation.csv" : "bluetooth-evaluation.csv")
-        var csv = "event,phone_elapsed_s,baton_uptime_ms,sequence,missing_before,status,arrival_interval_or_read_rtt_ms\n"
+        var csv = "event,phone_elapsed_s,baton_uptime_ms,sequence,missing_before,status,arrival_interval_or_read_rtt_ms,estimated_transfer_ms,clock_uncertainty_ms,firmware_detector_us,iphone_gesture_us\n"
         for r in rows {
             let fields = [r.kind,String(r.phone),r.device.map { String($0) } ?? "",
                           r.sequence.map { String($0) } ?? "",String(r.gap),r.status,
-                          r.milliseconds.map { String($0) } ?? ""]
+                          r.milliseconds.map { String($0) } ?? "",
+                          r.transferMilliseconds.map { String($0) } ?? "",
+                          r.uncertaintyMilliseconds.map { String($0) } ?? "",
+                          r.detectorMicroseconds.map { String($0) } ?? "",
+                          r.gestureMicroseconds.map { String($0) } ?? ""]
             csv += fields.joined(separator: ",") + "\n"
         }
         try csv.write(to: file, atomically: true, encoding: .utf8)

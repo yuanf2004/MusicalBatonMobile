@@ -99,14 +99,15 @@ nonisolated struct GestureFilter {
         lastReceived = nil
     }
 
-    mutating func add(_ packet: BatonMotionPacket, receivedAt: TimeInterval) {
-        guard packet.accelerationValid, packet.gyroscopeValid else { reset(); return }
+    @discardableResult
+    mutating func add(_ packet: BatonMotionPacket, receivedAt: TimeInterval) -> Double? {
+        guard packet.accelerationValid, packet.gyroscopeValid else { reset(); return nil }
         if let last = samples.last, let sequence = previousSequence {
             let dt = packet.uptimeMilliseconds &- last.time
             let ds = packet.sequence &- sequence
             // Ignore duplicates/out-of-order deliveries; a long gap clears old votes.
-            if dt == 0 || ds == 0 { return }
-            if dt >= 0x8000_0000 || ds >= 0x8000 { reset(); return }
+            if dt == 0 || ds == 0 { return nil }
+            if dt >= 0x8000_0000 || ds >= 0x8000 { reset(); return nil }
             if dt > 100 || ds != 1 || receivedAt - (lastReceived ?? receivedAt) > 0.25 { reset() }
         }
         let a = packet.acceleration
@@ -118,8 +119,9 @@ nonisolated struct GestureFilter {
         samples.removeAll { packet.uptimeMilliseconds &- $0.time > 200 }
         guard samples.count >= 4, packet.uptimeMilliseconds &- samples[0].time >= 140 else {
             label = nil
-            return
+            return nil
         }
+        let started = DispatchTime.now().uptimeNanoseconds
         votes.append(tree.predict(features: GestureTree.features(samples.map(\.values))))
         if votes.count > 5 { votes.removeFirst() }
         // Counter.most_common breaks ties by first occurrence, as does this loop.
@@ -130,6 +132,7 @@ nonisolated struct GestureFilter {
             if count > best { winner = candidate; best = count }
         }
         label = winner
+        return Double(DispatchTime.now().uptimeNanoseconds - started) / 1000
     }
 
     func currentLabel(at now: TimeInterval) -> String? {

@@ -44,6 +44,17 @@ final class BLECharacteristic: Identifiable {
         updateValue(characteristic.value)
     }
 
+    var includesDetectorTiming: Bool {
+        characteristic.service?.uuid.uuidString.uppercased() == BatonBeatPacket.serviceUUID &&
+            characteristic.uuid.uuidString.uppercased() == "12345678-1234-5678-1234-56789ABCDEF7"
+    }
+
+    var isBatonTiming: Bool {
+        if includesDetectorTiming { return true }
+        return characteristic.service?.uuid.uuidString.uppercased() == BatonBeatPacket.serviceUUID &&
+            characteristic.uuid.uuidString.uppercased() == "12345678-1234-5678-1234-56789ABCDEF6"
+    }
+
     var isBatonPractice: Bool {
         characteristic.service?.uuid.uuidString.uppercased() == BatonBeatPacket.serviceUUID &&
             characteristic.uuid.uuidString.uppercased() == BatonPracticePacket.characteristicUUID

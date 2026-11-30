@@ -7,20 +7,24 @@ import Observation
 @Observable
 final class BLEManager: NSObject, @preconcurrency CBCentralManagerDelegate, @preconcurrency CBPeripheralDelegate {
     private(set) var batteryPercentage: Int?
+    private(set) var batteryCharging: Bool?
+    private let chargerUUID = CBUUID(string: "12345678-1234-5678-1234-56789ABCDEF8")
     @ObservationIgnored private var batteryPolling: Task<Void, Never>?
 
-    private func startBatteryPolling(_ model: BLECharacteristic) {
+    private func startBatteryPolling(_ characteristics: [BLECharacteristic]) {
         batteryPolling?.cancel()
-        batteryPolling = Task { [weak self, weak model] in
+        batteryPolling = Task { [weak self] in
             while !Task.isCancelled {
-                guard let self, let model, self.isConnected else { return }
-                if !model.readPending { self.read(model) }
+                guard let self, self.isConnected else { return }
+                for model in characteristics where !model.readPending { self.read(model) }
                 do { try await Task.sleep(for: .seconds(15)) } catch { return }
             }
         }
     }
 
     let linkEvaluation = BluetoothEvaluation()
+    let recordingEvaluation = BluetoothEvaluation()
+    private var evaluations: [BluetoothEvaluation] { [linkEvaluation, recordingEvaluation] }
     private(set) var bluetoothState: CBManagerState = .unknown
     private(set) var isScanning = false
     private(set) var devices: [BLEDevice] = []
@@ -375,6 +379,7 @@ final class BLEManager: NSObject, @preconcurrency CBCentralManagerDelegate, @pre
         model.readPending = true
         log("Read requested [\(model.characteristic.uuid)]")
         if model.isBatonPractice { linkEvaluation.requestedRead(at: ProcessInfo.processInfo.systemUptime) }
+        if model.isBatonTiming { for run in evaluations { run.requestedTiming(at: ProcessInfo.processInfo.systemUptime) } }
         peripheral.readValue(for: model.characteristic)
     }
 
@@ -464,10 +469,11 @@ final class BLEManager: NSObject, @preconcurrency CBCentralManagerDelegate, @pre
     }
 
     private func resetConnection() {
-        linkEvaluation.stop()
+        for run in evaluations { run.stop() }
         batteryPolling?.cancel()
         batteryPolling = nil
         batteryPercentage = nil
+        batteryCharging = nil
         practicePolling?.cancel()
         practicePolling = nil
         lastPracticeReply = nil
@@ -586,11 +592,18 @@ final class BLEManager: NSObject, @preconcurrency CBCentralManagerDelegate, @pre
             return
         }
         serviceModel.characteristics = (service.characteristics ?? []).map(BLECharacteristic.init)
+        if service.uuid == CBUUID(string: "180F") {
+            let battery = serviceModel.characteristics.filter {
+                [CBUUID(string: "2A19"), chargerUUID].contains($0.characteristic.uuid) &&
+                    $0.characteristic.properties.contains(.read)
+            }
+            if let charger = battery.first(where: { $0.characteristic.uuid == chargerUUID }),
+               charger.characteristic.properties.contains(.notify) {
+                setNotifications(true, for: charger)
+            }
+            if !battery.isEmpty { startBatteryPolling(battery) }
+        }
         for model in serviceModel.characteristics {
-            if service.uuid == CBUUID(string: "180F"),
-               model.characteristic.uuid == CBUUID(string: "2A19"),
-               model.characteristic.properties.contains(.read) { startBatteryPolling(model) }
-
             log("Characteristic discovered [\(service.uuid)]: \(model.characteristic.uuid)")
             if model.isBatonName, model.characteristic.properties.contains(.read) { read(model) }
             if model.isBatonPractice, model.characteristic.properties.contains([.read, .write]) {
@@ -600,12 +613,21 @@ final class BLEManager: NSObject, @preconcurrency CBCentralManagerDelegate, @pre
     }
 
     func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
-        let receivedAt = Date()
         let receivedUptime = ProcessInfo.processInfo.systemUptime
+        let receivedAt = Date()
         guard let model = model(for: characteristic) else { return }
         let wasRead = model.readPending
+        if model.isBatonTiming && wasRead {
+            for run in evaluations { run.finishedTiming(error == nil ? characteristic.value : nil, at: receivedUptime) }
+        }
         if model.isBatonPractice && wasRead { linkEvaluation.finishedRead(at: receivedUptime, success: error == nil) }
         model.readPending = false
+        if characteristic.service?.uuid == CBUUID(string: "180F"), characteristic.uuid == chargerUUID {
+            if error == nil, let data = characteristic.value, data.count == 1, let state = data.first, state <= 1 {
+                batteryCharging = state == 1
+            } else { batteryCharging = nil }
+            if error != nil { return }
+        }
         if characteristic.service?.uuid == CBUUID(string: "180F"),
            characteristic.uuid == CBUUID(string: "2A19") {
             if error == nil, let data = characteristic.value, data.count == 1,
@@ -626,7 +648,14 @@ final class BLEManager: NSObject, @preconcurrency CBCentralManagerDelegate, @pre
         model.error = nil
         model.updateValue(characteristic.value)
         if model.isBatonName, let data = characteristic.value { receiveBatonName(data) }
-        if model.isBatonPractice, let data = characteristic.value { receivePractice(data) }
+        if model.isBatonPractice, let data = characteristic.value {
+            receivePractice(data)
+            if wasRead, evaluations.contains(where: { $0.running }) {
+                let characteristics = services.flatMap(\.characteristics)
+                if let timing = characteristics.first(where: { $0.includesDetectorTiming })
+                    ?? characteristics.first(where: { $0.isBatonTiming }) { read(timing) }
+            }
+        }
         if model.isBatonSettings, let expected = pendingProfileSettings, conducting.isEnabled {
             pendingProfileSettings = nil
             if characteristic.value == expected {
@@ -643,7 +672,9 @@ final class BLEManager: NSObject, @preconcurrency CBCentralManagerDelegate, @pre
             if model.isBatonBeat {
                 do {
                     let beat = try BatonBeatPacket(data: data)
-                    if model.isNotifying && !wasRead { linkEvaluation.receive(.beat, sequence: beat.sequence, device: beat.uptimeMilliseconds, at: receivedUptime) }
+                    if model.isNotifying && !wasRead {
+                        for run in evaluations where run.running { run.receive(.beat, sequence: beat.sequence, device: beat.uptimeMilliseconds, at: receivedUptime) }
+                    }
                     if model.isNotifying { conducting.receive(beat, receivedAt: receivedUptime) }
                     log("BEAT seq=\(beat.sequence) t=\(beat.uptimeMilliseconds) strength=\(beat.strength)")
                 } catch { log("BEAT DECODE ERROR: \(error.localizedDescription)") }
@@ -651,8 +682,13 @@ final class BLEManager: NSObject, @preconcurrency CBCentralManagerDelegate, @pre
             if model.isBatonMotion {
                 imuRecorder.receive(data, at: receivedAt, uptime: receivedUptime)
                 if model.isNotifying, let packet = try? BatonMotionPacket(data: data) {
-                    if !wasRead { linkEvaluation.receive(.motion, sequence: packet.sequence, device: packet.uptimeMilliseconds, at: receivedUptime) }
-                    conducting.receiveMotion(packet, receivedAt: receivedUptime)
+                    let gesture = conducting.receiveMotion(packet, receivedAt: receivedUptime)
+                    if !wasRead {
+                        for run in evaluations where run.running {
+                            run.receive(.motion, sequence: packet.sequence, device: packet.uptimeMilliseconds,
+                                        at: receivedUptime, gestureMicroseconds: gesture)
+                        }
+                    }
                 }
             }
             // Keep every motion sample for ML/history/recording, but avoid dozens
@@ -720,8 +756,11 @@ final class BLEManager: NSObject, @preconcurrency CBCentralManagerDelegate, @pre
     func peripheral(_ peripheral: CBPeripheral, didModifyServices invalidatedServices: [CBService]) {
         guard peripheral.identifier == activeDevice?.id, !isDisconnecting else { return }
         if isRenamingBaton { finishNameRequest(error: "Baton services changed. Reconnect before renaming.") }
+        batteryPolling?.cancel()
+        batteryCharging = nil
+        batteryPercentage = nil
         batonDeviceName = nil
-        linkEvaluation.stop()
+        for run in evaluations { run.stop() }
         stopConducting(reason: "Baton services changed. Enable the mode after discovery finishes.")
         conducting.resetConnection()
         imuRecorder.stop(reason: "GATT services changed")

@@ -154,8 +154,7 @@ Home has top icon buttons for Sound, Settings and Help. The existing connection
 card stays on Home; while connected, a health card directly below it reports the
 actual connection and whether a valid six-axis motion packet arrived in the past
 three seconds. It also links to device details and shows remaining connection
-time when a limit is selected. Motion notifications start after discovery for
-health reporting, independently of starting practice. No battery percentage or
+time when a limit is selected. Motion health uses notifications during practice. No battery percentage or
 sampling-rate estimate is inferred from motion or signal strength.
 
 Settings is a scrollable native form with practice preferences, the connected
@@ -444,8 +443,8 @@ hierarchical foreground style.
 Beat detection report
 ---------------------
 
-Edit Recording has an Export Report action (chart icon, top left). It is only
-enabled once the beats differ from what was captured. The report treats the
+Edit Recording has an Export Report action (chart icon, top left). New recordings with performance data can open it before editing. Beat
+accuracy comparisons become available after an edit. The report treats the
 edited beats as correct and compares them with the beats the baton played. All
 times are relative to the start of the recording.
 
@@ -488,3 +487,33 @@ baton's event cadence. Read round trips use the iPhone monotonic clock around
 existing practice-control reads, including app scheduling and peripheral work.
 The chart groups successful round trips in 5 ms bins. These times cannot directly
 verify a 15 ms one-way beat latency budget. Export before starting another run.
+
+The BLE packet transfer time section reports estimated one-way delay for a
+sample of beat and motion notifications, from firmware notification submission
+to the CoreBluetooth delegate callback. During evaluation, the phone reads the
+optional timing characteristic (def6) about once per second and correlates the
+latest submission per stream by sequence. The midpoint of the phone read
+interval maps baton uptime to phone uptime. Half the read interval plus 1 ms
+for timestamp resolution gives the approximate clock uncertainty. Negative
+estimates consistent with that uncertainty are displayed as zero. The report
+shows timed counts, mean, P95 and largest clock uncertainty. The CSV includes
+each matched estimate and its uncertainty. Older firmware yields empty timing
+fields. This measurement excludes beat detection and audio playback.
+
+The recording Beat Report, its PDF and its performance CSV include recording-specific one-way BLE
+estimates for beat and motion notifications, the largest clock uncertainty,
+and mean/P95/count for measured algorithm times. New captures automatically
+collect up to 20,000 timing events independently of manual Bluetooth Evaluation.
+Old recordings display no samples. Firmware def7 adds the duration of sampled
+beat-producing detector calls. With the gesture filter enabled, completed
+iPhone classification windows time feature extraction, prediction and voting
+in microseconds. Window warmup, acquisition, audio, and BLE delay are separate.
+The evaluation CSV includes both algorithm durations per applicable event.
+Motion health pauses outside ready practice. On updated production firmware
+the IMU calibrates locally before motion notifications begin.
+
+The connected baton's battery indicator shows a green lightning icon and
+“Charging” while PCB firmware reports active charging via Battery Service
+characteristic def8. The percentage is optional. Older firmware continues
+to show its available battery level. The app reads on discovery, subscribes
+to charge changes and refreshes battery values every 15 seconds.

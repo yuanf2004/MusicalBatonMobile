@@ -589,7 +589,7 @@ struct RecordingEditorView: View {
                     .accessibilityLabel("Recording editor guide")
                 Button { playback.stop(); preview.stop(); showingReport = true } label: { Image(systemName: "chart.bar.doc.horizontal") }
                     .accessibilityLabel("Export Report")
-                    .disabled(!working.hasBeatEdits)
+                    .disabled(!working.hasBeatEdits && working.timing == nil)
             }
             ToolbarItemGroup(placement: .topBarTrailing) {
                 if selectedBeat != nil {
@@ -669,7 +669,7 @@ struct RecordingGuideView: View {
                 Label("Accent and New measure switches show and change the selected beat's current state. A new measure automatically enables accent.", systemImage: "switch.2")
                 Label("Hold and drag a dot to move it, or enter its exact time in seconds (0–86400) and tap Set time. Earlier and Later move by 10 milliseconds. Delete asks for confirmation and remains undoable until you save.", systemImage: "arrow.up.arrow.down")
                 Label("Revert restores the original beats and sound but keeps the recording's current name.", systemImage: "arrow.counterclockwise")
-                Label("After editing beats, Export Report compares the beats the baton played with your edited beats (treated as correct), including precision and recall, and shares a PDF or CSV.", systemImage: "chart.bar.doc.horizontal")
+                Label("Export Report shows timing for recorded practice. After editing beats, it compares the beats the baton played with your edited beats (treated as correct), including precision and recall, and shares a PDF or CSV.", systemImage: "chart.bar.doc.horizontal")
             }
         }
         .batonPage("Recording Guide")

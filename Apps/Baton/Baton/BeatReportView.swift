@@ -20,6 +20,15 @@ struct BeatReportView: View {
             ToolbarItem(placement: .primaryAction) {
                 Menu {
                     Button("PDF Report", systemImage: "doc.richtext") { export { try writePDF() } }
+                    if let timing = report.practiceTiming {
+                        Button("CSV Performance Data", systemImage: "tablecells") {
+                            export {
+                                let url = fileURL("performance.csv")
+                                try timing.csv().write(to: url, atomically: true, encoding: .utf8)
+                                return url
+                            }
+                        }
+                    }
                     Button("CSV Beat Data", systemImage: "tablecells") { export { try writeCSV() } }
                 } label: { Label("Export", systemImage: "square.and.arrow.up") }
             }
@@ -73,28 +82,33 @@ struct BeatReportContent: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
             header
-            section("Beat Detection") {
-                Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 4) {
-                    row("Precision", pct(report.precision), help: (
-                        "Precision",
-                        "Of the beats the baton played, the share that were real beats: matched beats ÷ beats played × 100. Beats you added in the editor were never played, so they don't count toward precision. Extra or accidental clicks lower it."))
-                    row("Recall", pct(report.recall), help: (
-                        "Recall",
-                        "Of the real beats in your edited recording, the share the baton played: matched beats ÷ edited beats × 100. Beats you had to add lower it."))
-                    row("Beats (played → edited)", "\(report.originalCount) → \(report.finalCount)")
-                    row("Net beat count change", netChange)
-                    row("Matched", "\(report.matched)")
-                    row("Missed (added in editor)", "\(report.missed)")
-                    row("Extra (played, not real)", "\(report.falsePositives)")
-                }.font(.callout)
-                Text("Edited beats are treated as correct. A played beat matches an edited beat within \(BeatDetectionReport.matchWindowMicroseconds / 1000) ms.")
-                    .font(.caption).foregroundStyle(.secondary)
+            if report.hasBeatEdits {
+                section("Beat Detection") {
+                    Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 4) {
+                        row("Precision", pct(report.precision), help: (
+                            "Precision",
+                            "Of the beats the baton played, the share that were real beats: matched beats ÷ beats played × 100. Beats you added in the editor were never played, so they don't count toward precision. Extra or accidental clicks lower it."))
+                        row("Recall", pct(report.recall), help: (
+                            "Recall",
+                            "Of the real beats in your edited recording, the share the baton played: matched beats ÷ edited beats × 100. Beats you had to add lower it."))
+                        row("Beats (played → edited)", "\(report.originalCount) → \(report.finalCount)")
+                        row("Net beat count change", netChange)
+                        row("Matched", "\(report.matched)")
+                        row("Missed (added in editor)", "\(report.missed)")
+                        row("Extra (played, not real)", "\(report.falsePositives)")
+                    }.font(.callout)
+                    Text("Edited beats are treated as correct. A played beat matches an edited beat within \(BeatDetectionReport.matchWindowMicroseconds / 1000) ms.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                section("Timing") {
+                    Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 4) {
+                        row("Average offset magnitude", report.averageOffsetMagnitudeMilliseconds.map { String(format: "%.1f ms", $0) } ?? "—")
+                        row("Beats within 50 ms", pct(report.withinTolerancePercent))
+                    }.font(.callout)
+                }
             }
-            section("Timing") {
-                Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 4) {
-                    row("Average offset magnitude", report.averageOffsetMagnitudeMilliseconds.map { String(format: "%.1f ms", $0) } ?? "—")
-                    row("Beats within 50 ms", pct(report.withinTolerancePercent))
-                }.font(.callout)
+            section("Practice performance") {
+                PracticeTimingRows(timing: report.practiceTiming)
             }
             section("Edits") {
                 Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 4) {
@@ -141,5 +155,30 @@ struct BeatReportContent: View {
     private func pct(_ v: Double?) -> String { v.map { String(format: "%.1f%%", $0) } ?? "—" }
     private func clock(_ seconds: TimeInterval) -> String {
         String(format: "%d:%02d", Int(seconds) / 60, Int(seconds) % 60)
+    }
+}
+
+struct PracticeTimingRows: View {
+    let timing: PracticeTiming?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            metric("One-way BLE · beat", timing?.beatTransfer, unit: "ms")
+            metric("One-way BLE · motion", timing?.motionTransfer, unit: "ms")
+            if let uncertainty = timing?.clockUncertaintyMS {
+                Text(String(format: "Largest clock uncertainty ±%.1f ms", uncertainty)).font(.caption)
+            }
+            metric("Baton beat detector · beat-producing calls", timing?.detector, unit: "µs")
+            metric("iPhone gesture classifier · completed windows", timing?.gesture, unit: "µs")
+        }
+    }
+
+    private func metric(_ label: String, _ stats: TimingStatistics?, unit: String) -> some View {
+        VStack(alignment: .leading) {
+            Text(label).font(.subheadline)
+            if let stats {
+                Text(String(format: "Mean %.1f %@ · P95 %.1f %@ · n = %d", stats.mean, unit, stats.p95, unit, stats.count))
+            } else { Text("No samples") }
+        }.font(.caption)
     }
 }

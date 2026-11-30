@@ -27,6 +27,8 @@ nonisolated struct BeatDetectionReport: Sendable {
         var offsetMicroseconds: Int64?
     }
 
+    let hasBeatEdits: Bool
+    let practiceTiming: PracticeTiming?
     let recordingName: String
     let recordingDate: Date
     let duration: TimeInterval
@@ -38,6 +40,8 @@ nonisolated struct BeatDetectionReport: Sendable {
     let beatsAdded: Int, beatsDeleted: Int
 
     init(recording: ConductingRecording) {
+        hasBeatEdits = recording.hasBeatEdits
+        practiceTiming = recording.timing
         recordingName = recording.name
         recordingDate = recording.createdAt
         duration = recording.duration

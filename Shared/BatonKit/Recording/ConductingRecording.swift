@@ -1,6 +1,39 @@
 import Foundation
 import Observation
 
+nonisolated struct TimingStatistics: Codable, Equatable, Sendable {
+    let count: Int
+    let mean: Double
+    let p95: Double
+    init?(_ values: [Double]) {
+        guard !values.isEmpty else { return nil }
+        count = values.count
+        mean = values.reduce(0, +) / Double(count)
+        p95 = values.sorted()[Int(ceil(0.95 * Double(count))) - 1]
+    }
+}
+
+nonisolated struct PracticeTiming: Codable, Equatable, Sendable {
+    var beatTransfer: TimingStatistics?
+    var motionTransfer: TimingStatistics?
+    var clockUncertaintyMS: Double?
+    var detector: TimingStatistics?
+    var gesture: TimingStatistics?
+
+    func csv() -> String {
+        var lines = ["metric,unit,count,mean,p95,session_max_clock_uncertainty_ms"]
+        let metrics = [("beat_one_way_ble", "ms", beatTransfer), ("motion_one_way_ble", "ms", motionTransfer),
+                       ("baton_beat_detector", "us", detector), ("iphone_gesture_classifier", "us", gesture)]
+        for (name, unit, stats) in metrics {
+            let uncertainty = unit == "ms" && stats != nil ? clockUncertaintyMS : nil
+            let fields = [name, unit, String(stats?.count ?? 0), stats.map { String($0.mean) } ?? "",
+                          stats.map { String($0.p95) } ?? "", uncertainty.map { String($0) } ?? ""]
+            lines.append(fields.joined(separator: ","))
+        }
+        return lines.joined(separator: "\n") + "\n"
+    }
+}
+
 nonisolated struct RecordedBeat: Codable, Identifiable, Equatable, Sendable {
     var id = UUID()
     var elapsedMicroseconds: Int64
@@ -28,6 +61,7 @@ nonisolated struct ConductingRecording: Codable, Identifiable, Equatable, Sendab
     var beats: [RecordedBeat]
     // Optional for decoding existing recordings; resolved once before editing.
     var startingMeasureNumber: Int?
+    var timing: PracticeTiming?
 
     /// True when the edited beats differ from what was captured.
     var hasBeatEdits: Bool {
@@ -78,6 +112,7 @@ private nonisolated struct RecordingDraft: Codable, Sendable {
     var id = UUID()
     var createdAt = Date()
     var sound: ClickVoice
+    var timing: PracticeTiming?
     var beats: [RecordedBeat] = []
 }
 
@@ -177,10 +212,13 @@ final class ConductingRecordingStore {
     }
 
     @discardableResult
-    func finishCapture() -> ConductingRecording? {
+    func finishCapture(timing: PracticeTiming? = nil) -> ConductingRecording? {
         recordingStartedUptime = nil
-        guard let draft else { return nil }
+        guard var draft else { return nil }
+        draft.timing = timing
+        self.draft = draft
         guard !draft.beats.isEmpty else { discardDraft(); return nil }
+        persistDraft(draft)
         let value = recording(from: draft, name: defaultName(for: draft.createdAt))
         recoveredDraft = value
         return value
@@ -226,7 +264,7 @@ final class ConductingRecordingStore {
     private func recording(from draft: RecordingDraft, name: String) -> ConductingRecording {
         ConductingRecording(id: draft.id, name: name, createdAt: draft.createdAt, modifiedAt: Date(),
                             originalSound: draft.sound, currentSound: draft.sound,
-                            originalBeats: draft.beats, beats: draft.beats)
+                            originalBeats: draft.beats, beats: draft.beats, timing: draft.timing)
     }
 
     private func clearDraftState() {
