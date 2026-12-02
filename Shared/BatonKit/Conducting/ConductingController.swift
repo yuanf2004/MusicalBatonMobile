@@ -121,24 +121,30 @@ final class ConductingController {
         error = nil
     }
 
-    func receive(_ packet: BatonBeatPacket, receivedAt: TimeInterval) {
-        guard gate.accept(packet), isEnabled, isReady, activeProfile != nil else { return }
+    /// Returns the BLE-callback-to-audio-cue time in milliseconds when the beat
+    /// produced a click, or nil when it was rejected or filtered.
+    @discardableResult
+    func receive(_ packet: BatonBeatPacket, receivedAt: TimeInterval) -> Double? {
+        guard gate.accept(packet), isEnabled, isReady, activeProfile != nil else { return nil }
         let label = gestureFilter?.currentLabel(at: ProcessInfo.processInfo.systemUptime)
         gestureLabel = filterMode == .gesture ? (label ?? "Warming up") : "Off"
         if let reason = BeatPlaybackPolicy.rejection(strength: packet.strength,
                 threshold: strengthThreshold, mode: filterMode, label: label) {
             filteredCount += 1
             lastFilterReason = reason
-            return
+            return nil
         }
         lastFilterReason = nil
         if playClick() {
             let playedAt = ProcessInfo.processInfo.systemUptime
-            callbackToScheduleMS = max(0, playedAt - receivedAt) * 1000
+            let cue = max(0, playedAt - receivedAt) * 1000
+            callbackToScheduleMS = cue
             lastBeat = packet
             beatCount += 1
             onAudibleBeat?(playedAt)
+            return cue
         }
+        return nil
     }
 
     @discardableResult

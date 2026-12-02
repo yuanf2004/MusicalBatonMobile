@@ -16,6 +16,8 @@ final class BluetoothEvaluation {
         var detectorMicroseconds: Double?
         var transferMilliseconds: Double?
         var uncertaintyMilliseconds: Double?
+        /// BLE callback to the click being scheduled on the audio engine.
+        var audioCueMilliseconds: Double?
     }
 
     private(set) var rows: [Row] = []
@@ -133,6 +135,13 @@ final class BluetoothEvaluation {
                    gap: gap, status: status, milliseconds: interval, gestureMicroseconds: gestureMicroseconds))
     }
 
+    /// Attaches the audio-cue time to the beat row just received for this sequence.
+    func recordAudioCue(_ milliseconds: Double, sequence: UInt16) {
+        guard running, let i = rows.lastIndex(where: { $0.kind == Stream.beat.rawValue && $0.sequence == sequence }),
+              rows[i].audioCueMilliseconds == nil else { return }
+        rows[i].audioCueMilliseconds = milliseconds
+    }
+
     private func append(_ row: Row) {
         rows.append(row)
         if rows.count >= 20_000 { stop() }
@@ -147,6 +156,7 @@ final class BluetoothEvaluation {
             }
             if i % 6 == 0 {
                 receive(.beat, sequence: UInt16(i/6), device: UInt32(60_000 + i*50), at: t + 0.012)
+                recordAudioCue(0.2 + Double(i % 5) * 0.05, sequence: UInt16(i/6))
             }
             if i % 20 == 0 {
                 // Simulated sends use a baton clock 60 s ahead of the phone.
@@ -174,7 +184,7 @@ final class BluetoothEvaluation {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let file = folder.appendingPathComponent(title == "Simulated run" ? "bluetooth-simulation.csv" : "bluetooth-evaluation.csv")
-        var csv = "event,phone_elapsed_s,baton_uptime_ms,sequence,missing_before,status,arrival_interval_or_read_rtt_ms,estimated_transfer_ms,clock_uncertainty_ms,firmware_detector_us,iphone_gesture_us\n"
+        var csv = "event,phone_elapsed_s,baton_uptime_ms,sequence,missing_before,status,arrival_interval_or_read_rtt_ms,estimated_transfer_ms,clock_uncertainty_ms,firmware_detector_us,iphone_gesture_us,audio_cue_ms\n"
         for r in rows {
             let fields = [r.kind,String(r.phone),r.device.map { String($0) } ?? "",
                           r.sequence.map { String($0) } ?? "",String(r.gap),r.status,
@@ -182,7 +192,8 @@ final class BluetoothEvaluation {
                           r.transferMilliseconds.map { String($0) } ?? "",
                           r.uncertaintyMilliseconds.map { String($0) } ?? "",
                           r.detectorMicroseconds.map { String($0) } ?? "",
-                          r.gestureMicroseconds.map { String($0) } ?? ""]
+                          r.gestureMicroseconds.map { String($0) } ?? "",
+                          r.audioCueMilliseconds.map { String($0) } ?? ""]
             csv += fields.joined(separator: ",") + "\n"
         }
         try csv.write(to: file, atomically: true, encoding: .utf8)

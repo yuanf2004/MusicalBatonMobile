@@ -19,13 +19,17 @@ nonisolated struct PracticeTiming: Codable, Equatable, Sendable {
     var clockUncertaintyMS: Double?
     var detector: TimingStatistics?
     var gesture: TimingStatistics?
+    /// BLE callback to the audio cue being scheduled. Optional so older saved timing decodes.
+    var audioCue: TimingStatistics?
 
     func csv() -> String {
         var lines = ["metric,unit,count,mean,p95,session_max_clock_uncertainty_ms"]
         let metrics = [("beat_one_way_ble", "ms", beatTransfer), ("motion_one_way_ble", "ms", motionTransfer),
-                       ("baton_beat_detector", "us", detector), ("iphone_gesture_classifier", "us", gesture)]
+                       ("baton_beat_detector", "us", detector), ("iphone_gesture_classifier", "us", gesture),
+                       ("iphone_audio_cue", "ms", audioCue)]
         for (name, unit, stats) in metrics {
-            let uncertainty = unit == "ms" && stats != nil ? clockUncertaintyMS : nil
+            // Clock uncertainty applies only to the cross-device BLE estimates.
+            let uncertainty = name.hasSuffix("_ble") && stats != nil ? clockUncertaintyMS : nil
             let fields = [name, unit, String(stats?.count ?? 0), stats.map { String($0.mean) } ?? "",
                           stats.map { String($0.p95) } ?? "", uncertainty.map { String($0) } ?? ""]
             lines.append(fields.joined(separator: ","))

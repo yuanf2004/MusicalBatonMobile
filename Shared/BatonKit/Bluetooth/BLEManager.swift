@@ -675,7 +675,9 @@ final class BLEManager: NSObject, @preconcurrency CBCentralManagerDelegate, @pre
                     if model.isNotifying && !wasRead {
                         for run in evaluations where run.running { run.receive(.beat, sequence: beat.sequence, device: beat.uptimeMilliseconds, at: receivedUptime) }
                     }
-                    if model.isNotifying { conducting.receive(beat, receivedAt: receivedUptime) }
+                    if model.isNotifying, let cue = conducting.receive(beat, receivedAt: receivedUptime), !wasRead {
+                        for run in evaluations where run.running { run.recordAudioCue(cue, sequence: beat.sequence) }
+                    }
                     log("BEAT seq=\(beat.sequence) t=\(beat.uptimeMilliseconds) strength=\(beat.strength)")
                 } catch { log("BEAT DECODE ERROR: \(error.localizedDescription)") }
             }

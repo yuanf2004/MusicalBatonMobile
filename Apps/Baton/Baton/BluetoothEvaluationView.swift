@@ -33,7 +33,7 @@ struct BluetoothEvaluationView: View {
                 Section {
                     PracticeTimingRows(timing: run.practiceTiming)
                 } header: { Text("Practice performance") } footer: {
-                    Text("One-way BLE estimates span notification submission to the iPhone callback. Classifier timings require the gesture filter. Detector timings require updated firmware.")
+                    Text("One-way BLE estimates span notification submission to the iPhone callback. Classifier timings require the gesture filter. Detector timings require updated firmware. Audio cue time runs from the beat notification callback to the click being scheduled; it excludes audio hardware output latency.")
                 }
                 timingResult
                 Section {

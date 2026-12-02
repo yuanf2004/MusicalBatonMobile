@@ -18,6 +18,10 @@ struct ConductingRecordingChecks {
         precondition(draft?.beats.allSatisfy { $0.isOriginal && !$0.isModified && !$0.isNewMeasure } == true)
         precondition(store.saveDraft(named: " Rehearsal "))
         precondition(store.recordings.first?.timing == timing)
+        let cueTiming = PracticeTiming(audioCue: TimingStatistics([0.2, 0.4, 1.0]))
+        precondition(cueTiming.audioCue?.p95 == 1.0)
+        // Clock uncertainty is a cross-device value, so the audio cue row leaves it blank.
+        precondition(cueTiming.csv().split(separator: "\n").contains { $0.hasPrefix("iphone_audio_cue,ms,3,") && $0.hasSuffix(",1.0,") })
         precondition(store.recordings.first?.name == "Rehearsal")
         precondition(store.recordings.first?.originalSound == .wood)
 
