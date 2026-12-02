@@ -185,15 +185,15 @@ final class BluetoothEvaluation {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let file = folder.appendingPathComponent(title == "Simulated run" ? "bluetooth-simulation.csv" : "bluetooth-evaluation.csv")
         var csv = "event,phone_elapsed_s,baton_uptime_ms,sequence,missing_before,status,arrival_interval_or_read_rtt_ms,estimated_transfer_ms,clock_uncertainty_ms,firmware_detector_us,iphone_gesture_us,audio_cue_ms\n"
+        // Explicit types keep this long literal cheap for the type checker.
+        func field(_ value: Double?) -> String { value.map { String($0) } ?? "" }
         for r in rows {
-            let fields = [r.kind,String(r.phone),r.device.map { String($0) } ?? "",
-                          r.sequence.map { String($0) } ?? "",String(r.gap),r.status,
-                          r.milliseconds.map { String($0) } ?? "",
-                          r.transferMilliseconds.map { String($0) } ?? "",
-                          r.uncertaintyMilliseconds.map { String($0) } ?? "",
-                          r.detectorMicroseconds.map { String($0) } ?? "",
-                          r.gestureMicroseconds.map { String($0) } ?? "",
-                          r.audioCueMilliseconds.map { String($0) } ?? ""]
+            let device: String = r.device.map { String($0) } ?? ""
+            let sequence: String = r.sequence.map { String($0) } ?? ""
+            let fields: [String] = [r.kind, String(r.phone), device, sequence, String(r.gap), r.status,
+                                    field(r.milliseconds), field(r.transferMilliseconds),
+                                    field(r.uncertaintyMilliseconds), field(r.detectorMicroseconds),
+                                    field(r.gestureMicroseconds), field(r.audioCueMilliseconds)]
             csv += fields.joined(separator: ",") + "\n"
         }
         try csv.write(to: file, atomically: true, encoding: .utf8)

@@ -24,7 +24,7 @@ nonisolated struct PracticeTiming: Codable, Equatable, Sendable {
 
     func csv() -> String {
         var lines = ["metric,unit,count,mean,p95,session_max_clock_uncertainty_ms"]
-        let metrics = [("beat_one_way_ble", "ms", beatTransfer), ("motion_one_way_ble", "ms", motionTransfer),
+        let metrics: [(String, String, TimingStatistics?)] = [("beat_one_way_ble", "ms", beatTransfer), ("motion_one_way_ble", "ms", motionTransfer),
                        ("baton_beat_detector", "us", detector), ("iphone_gesture_classifier", "us", gesture),
                        ("iphone_audio_cue", "ms", audioCue)]
         for (name, unit, stats) in metrics {
