@@ -29,3 +29,5 @@ compile "$core/Models/ConductingProfile.swift" "$core/Conducting/BeatSound.swift
 "$out/beat-report"
 compile "$core/Models/BluetoothEvaluation.swift" Tests/BluetoothEvaluationChecks.swift -o "$out/bluetooth-eval"
 "$out/bluetooth-eval"
+compile "$core/Models/EndToEndEvaluation.swift" Tests/EndToEndEvaluationChecks.swift -o "$out/end-to-end"
+"$out/end-to-end"
