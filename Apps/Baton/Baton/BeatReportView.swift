@@ -170,6 +170,7 @@ struct PracticeTimingRows: View {
             }
             metric("Baton beat detector · beat-producing calls", timing?.detector, unit: "µs")
             metric("iPhone gesture classifier · completed windows", timing?.gesture, unit: "µs")
+            metric("iPhone audio cue · beat received to click scheduled", timing?.audioCue, unit: "ms")
         }
     }
 

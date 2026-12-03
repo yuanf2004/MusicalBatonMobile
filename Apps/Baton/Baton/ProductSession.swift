@@ -101,6 +101,7 @@ extension BluetoothEvaluation {
             motionTransfer: TimingStatistics(rows.filter { $0.kind == "motion" }.compactMap(\.transferMilliseconds)),
             clockUncertaintyMS: rows.compactMap(\.uncertaintyMilliseconds).max(),
             detector: TimingStatistics(rows.compactMap(\.detectorMicroseconds)),
-            gesture: TimingStatistics(rows.compactMap(\.gestureMicroseconds)))
+            gesture: TimingStatistics(rows.compactMap(\.gestureMicroseconds)),
+            audioCue: TimingStatistics(rows.compactMap(\.audioCueMilliseconds)))
     }
 }

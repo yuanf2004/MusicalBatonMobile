@@ -512,6 +512,17 @@ The evaluation CSV includes both algorithm durations per applicable event.
 Motion health pauses outside ready practice. On updated production firmware
 the IMU calibrates locally before motion notifications begin.
 
+Every Bluetooth Evaluation run and recorded practice also records the audio cue
+time for each beat that produces a click. This is the time from the beat
+notification callback (the BLE receive time) to the click being scheduled on
+the already-running audio engine. It includes the duplicate gate, strength and
+gesture filtering, and the ``scheduleBuffer`` call. Filtered or rejected beats
+have no cue time. The practice performance section, the Beat Report and its PDF
+show the mean, P95 and count. The performance CSV adds an ``iphone_audio_cue``
+row, and the evaluation CSV adds an ``audio_cue_ms`` column. The cue time does
+not include output latency from the audio hardware or a Bluetooth headset, so
+the full movement-to-sound delay still needs an external measurement.
+
 The connected baton's battery indicator shows a green lightning icon and
 “Charging” while PCB firmware reports active charging via Battery Service
 characteristic def8. The percentage is optional. Older firmware continues
