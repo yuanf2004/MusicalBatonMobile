@@ -88,6 +88,22 @@ final class ConductingController {
         }
     }
 
+    /// True when the active output is only the iPhone's built-in speaker.
+    static var outputIsBuiltInSpeaker: Bool {
+        let outputs = AVAudioSession.sharedInstance().currentRoute.outputs
+        return !outputs.isEmpty && outputs.allSatisfy { $0.portType == .builtInSpeaker }
+    }
+
+    /// Starts or stops speaker-onset reporting for the end-to-end latency evaluation.
+    /// Returns false when practice audio is not running or the output is not the built-in speaker.
+    @discardableResult
+    func monitorSpeaker(_ handler: (@Sendable (TimeInterval) -> Void)?) -> Bool {
+        guard let audio else { return handler == nil }
+        guard handler == nil || Self.outputIsBuiltInSpeaker else { return false }
+        audio.monitorOutput(outputLatency: AVAudioSession.sharedInstance().outputLatency, handler)
+        return true
+    }
+
     func notificationState(ready: Bool, calibrating: Bool = false) {
         guard isEnabled else { return }
         isReady = ready

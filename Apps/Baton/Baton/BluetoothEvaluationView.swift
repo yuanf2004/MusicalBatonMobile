@@ -47,7 +47,10 @@ struct BluetoothEvaluationView: View {
                     if let exportError { Text(exportError) }
                 }
             }
-        }.batonPage("Bluetooth Evaluation")
+            EndToEndLatencySection(manager: manager)
+        }
+        .modifier(EndToEndLatencyLifecycle(manager: manager))
+        .batonPage("Bluetooth Evaluation")
     }
 
     private func streamResult(_ stream: String) -> some View {

@@ -24,6 +24,7 @@ final class BLEManager: NSObject, @preconcurrency CBCentralManagerDelegate, @pre
 
     let linkEvaluation = BluetoothEvaluation()
     let recordingEvaluation = BluetoothEvaluation()
+    let latencyEvaluation = EndToEndEvaluation()
     private var evaluations: [BluetoothEvaluation] { [linkEvaluation, recordingEvaluation] }
     private(set) var bluetoothState: CBManagerState = .unknown
     private(set) var isScanning = false

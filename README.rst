@@ -523,6 +523,35 @@ row, and the evaluation CSV adds an ``audio_cue_ms`` column. The cue time does
 not include output latency from the audio hardware or a Bluetooth headset, so
 the full movement-to-sound delay still needs an external measurement.
 
+End-to-end latency
+------------------
+
+Bluetooth Evaluation has an end-to-end latency mode. Start end-to-end run starts
+practice with the current profile. Sound and sensitivity are not factored in.
+Once the baton is calibrated and practice is ready, a tap pad appears. The user
+conducts with one hand and taps each intended beat with the other.
+
+- Tap time: each touch's own ``UITouch.timestamp``, taken on touch-down. The pad is
+  silent.
+- Speaker time: while a run is collecting, a tap on the audio engine's main mixer
+  finds each click's first audible sample on the audio host clock. It adds
+  ``AVAudioSession.outputLatency``. Both use the same system uptime clock.
+- The mode only runs on the iPhone's built-in speaker. A run is refused, or its
+  results discarded, if the output is anything else. Practice already stops on
+  output changes.
+- Matching uses the closest pair first within ±125 ms. Taps with no click are beats
+  the baton missed. They are excluded, as are clicks with no tap.
+- Results: average end-to-end latency (mean magnitude), signed mean (positive
+  means the click came after the tap) and P95 of the magnitude. A CSV is
+  exportable with ``time_s,source,label,difference_ms``.
+- Results are kept until the next run. Session recording is suppressed during a
+  run, and leaving the page cancels it.
+
+The tap measures intended beat time with human and touchscreen error. iOS has no
+API that timestamps sound physically leaving the speaker, so the speaker time is
+the render timestamp plus reported output latency. Host checks are in
+``Tests/EndToEndEvaluationChecks.swift``.
+
 The connected baton's battery indicator shows a green lightning icon and
 “Charging” while PCB firmware reports active charging via Battery Service
 characteristic def8. The percentage is optional. Older firmware continues

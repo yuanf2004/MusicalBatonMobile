@@ -8,6 +8,7 @@ final class BeatAudioEngine {
     private let player = AVAudioPlayerNode()
     private let buffer: AVAudioPCMBuffer
     private let accentedBuffer: AVAudioPCMBuffer
+    private var monitoringOutput = false
 
     init(voice: ClickVoice) throws {
         buffer = try Self.makeBuffer(voice: voice)
@@ -29,7 +30,51 @@ final class BeatAudioEngine {
         return true
     }
 
+    /// Reports when each click reaches the speaker, for the end-to-end latency evaluation.
+    /// A tap on the main mixer finds the first audible sample of each click on the audio
+    /// host clock, then adds the route's reported output latency. The handler runs on the
+    /// audio tap thread. Pass nil to remove the tap. Live beat playback is unchanged.
+    func monitorOutput(outputLatency: TimeInterval, _ handler: (@Sendable (TimeInterval) -> Void)?) {
+        if monitoringOutput { engine.mainMixerNode.removeTap(onBus: 0); monitoringOutput = false }
+        guard let handler else { return }
+        let mixer = engine.mainMixerNode
+        mixer.installTap(onBus: 0, bufferSize: 256, format: mixer.outputFormat(forBus: 0),
+                         block: Self.onsetTap(outputLatency: outputLatency, handler: handler))
+        monitoringOutput = true
+    }
+
+    /// Built outside the main actor so the tap block is not main-actor isolated.
+    nonisolated private static func onsetTap(outputLatency: TimeInterval,
+                                             handler: @escaping @Sendable (TimeInterval) -> Void) -> @Sendable (AVAudioPCMBuffer, AVAudioTime) -> Void {
+        let detector = OnsetDetector()
+        return { buffer, when in
+            guard when.isHostTimeValid, let samples = buffer.floatChannelData?[0] else { return }
+            let base = AVAudioTime.seconds(forHostTime: when.hostTime)
+            let rate = buffer.format.sampleRate
+            for frame in detector.onsets(samples, count: Int(buffer.frameLength), quietFrames: Int(rate * 0.02)) {
+                handler(base + Double(frame) / rate + outputLatency)
+            }
+        }
+    }
+
+    /// A click starts where the signal crosses the threshold after at least 20 ms of silence.
+    /// Clicks are 60 ms long and at least 250 ms apart, so each produces one onset.
+    private final class OnsetDetector: @unchecked Sendable {
+        private var quiet = Int.max / 2 // only touched on the tap thread
+        func onsets(_ samples: UnsafePointer<Float>, count: Int, quietFrames: Int) -> [Int] {
+            var found: [Int] = []
+            for i in 0..<count {
+                if abs(samples[i]) > 0.01 {
+                    if quiet >= quietFrames { found.append(i) }
+                    quiet = 0
+                } else { quiet += 1 }
+            }
+            return found
+        }
+    }
+
     func stop() {
+        monitorOutput(outputLatency: 0, nil)
         player.stop() // Discards scheduled audio before shutting down the graph.
         engine.stop()
         engine.reset()

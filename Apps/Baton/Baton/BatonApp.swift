@@ -123,7 +123,8 @@ struct PracticeView: View {
         }
         .onChange(of: manager.isConnected) { _, _ in session.connectionChanged() }
         .onChange(of: manager.conducting.isReady) { _, ready in
-            guard ready, recordNextSession, !session.recordings.isCapturing,
+            // The end-to-end latency run starts practice from Bluetooth Evaluation; don't record it.
+            guard ready, recordNextSession, !session.recordings.isCapturing, !manager.latencyEvaluation.isActive,
                   let sound = manager.conducting.activeProfile?.otherBeatSound else { return }
             manager.recordingEvaluation.begin("Recorded practice")
             session.recordings.beginCapture(sound: sound, startedAt: ProcessInfo.processInfo.systemUptime)
